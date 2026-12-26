@@ -278,7 +278,7 @@ size_t earsup_run(const int16_t *in, size_t n, uint64_t at, const int16_t **out,
     if (reg.started) process();
     else fprintf(stderr, "wake sound removal: the mixer never took the sound, %.2f s held\n", held_n / (double)RATE);
     if (!last_ok || !reg.started) memcpy(out_buf, held, held_n * sizeof *held);
-    *out = out_buf; *held_sound = 1;
+    *out = out_buf; *held_sound = reg.started ? EARSUP_SEARCHED : EARSUP_HELD;
     size_t m = held_n;
     holding = 0; held_n = 0; reg.on = 0;
     pthread_mutex_unlock(&mu);

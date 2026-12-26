@@ -22,6 +22,9 @@ static double db(double a, double b) { return 10 * log10((a + 1e-20) / (b + 1e-2
 
 static int16_t chime[RATE * 3 / 4 * 3], file[N], in[N], out[N];
 static float speech[N], noise[N], echo[N];
+static int flags[3];                        /* what the last run said of its audio (samples of each) */
+static int started = 1;                     /* the mixer takes the sound */
+static size_t gap;                          /* a block from here on the capture lost, while the sound's audio is held */
 
 /* 650 ms at 48 kHz: three tones with two harmonics each, 20 ms attack, decaying, as ui_wakesound */
 static size_t make_chime(void)
@@ -55,12 +58,15 @@ static size_t run(float speech_gain, float echo_gain, size_t cn, int enable)
     }
     earsup_enable(enable); earsup_reset();
     size_t made = 0;
+    memset(flags, 0, sizeof flags);
     for (size_t at = 0; at < N; at += 800) {
         const int16_t *p; int held;
+        if (gap && at == gap) continue;
         if (at == S0) earsup_play(chime, cn, 48000, S0);
-        if (at == S1 / 800 * 800) earsup_started(S1);
+        if (started && at == S1 / 800 * 800) earsup_started(S1);
         size_t m = earsup_run(in + at, 800, at, &p, &held);
         memcpy(out + made, p, m * sizeof *p); made += m;
+        flags[held] += (int)m;
     }
     return made;
 }
@@ -82,6 +88,7 @@ int main(int argc, char **argv)
     /* off: nothing changes */
     size_t made = run(sg, eg, cn, 0);
     check(made == N && !memcmp(in, out, sizeof in), "off: the audio passes untouched", (double)made);
+    check(flags[0] == N, "off: none of it is said to have been searched", flags[0]);
 
     /* the echo alone, over the noise */
     made = run(0, eg, cn, 1);
@@ -104,6 +111,8 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < N; i++) { a[i] = speech[i]; b[i] = out[i] / 32768.0f - noise[i]; }
     double kept = db(energy(b, w0, w1), energy(a, w0, w1));
     check(fabs(kept) < 2, "with speech: its level over the sound kept (dB)", kept);
+    /* main.c sends silence for a sound in the request (wake_sound "auto") unless its audio was searched (issue #377) */
+    check(flags[EARSUP_SEARCHED] >= (int)(w1 - S0) && !flags[EARSUP_HELD], "with speech: all of the sound's audio searched", flags[EARSUP_SEARCHED]);
 
     /* a command 22 dB louder than the echo: still found and taken out; 32 dB louder: left alone, it no longer matters */
     float loud = sg * (float)pow(10, 22 / 20.0);
@@ -119,10 +128,25 @@ int main(int argc, char **argv)
     made = run(sg * (float)pow(10, 32 / 20.0), eg, cn, 1);
     earsup_last(&d, &match, &red);
     check(made == N && !memcmp(in, out, sizeof in), "speech 32 dB over the echo: the audio passes untouched", match);
+    check(flags[EARSUP_SEARCHED] > 0 && !flags[EARSUP_HELD], "speech 32 dB over the echo: searched all the same", flags[EARSUP_SEARCHED]);
 
     /* the sound played, but nothing of it came back (the echo canceller took it all): nothing changes */
     made = run(sg, 0, cn, 1);
     earsup_last(&d, &match, &red);
     check(made == N && !memcmp(in, out, sizeof in), "no echo: the audio passes untouched", match);
+
+    /* the mixer never took the sound: the audio held for it comes out, and nothing is said to be taken out of it, also
+     * after a sound whose echo was found */
+    run(sg, eg, cn, 1);
+    started = 0; made = run(sg, 0, cn, 1);
+    check(made == N && !memcmp(in, out, sizeof in), "sound not taken: the audio passes untouched", (double)made);
+    check(flags[EARSUP_HELD] > 0 && !flags[EARSUP_SEARCHED], "sound not taken: held only", flags[EARSUP_HELD]);
+    started = 1;
+
+    /* a block lost while audio is held: what was held is dropped, and the echo in the rest was not looked for, so main.c
+     * still has to keep it from Home Assistant */
+    gap = S1 / 800 * 800 + 4000; made = run(sg, eg, cn, 1);
+    check(made < N && flags[0] == (int)made, "a block lost: nothing is said to have been searched", flags[EARSUP_SEARCHED]);
+    gap = 0;
     return bad;
 }

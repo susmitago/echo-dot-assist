@@ -120,7 +120,9 @@ static int wake_auto_armed;                         /* under lock: this run wait
  * Its echo is as loud as a quiet talker after the echo canceller, and the gain holds the talker's +20 dB over it: Home
  * Assistant's VAD took it for speech and ended the run on the 0.7 s of quiet after it, "nothing said", every time (Dot 4,
  * 2026-12-07).  "on" never showed it: its sound falls in the run's first 800 ms (lead_in), which that VAD cannot hear.
- * Silence costs nothing here: the sound comes in a pause, and people speak once it has played */
+ * People do speak over it (issue #377: a pause of a second, then the command, its first words gone).  With wake sound
+ * removal on, the audio across the sound goes out with the echo taken off (earsup.h), as with "on"; silence is left for
+ * what that did not look at */
 static int wake_auto_quiet;
 static void wake_sound_word(void)                   /* lock held: a wake word's run is about to start */
 {
@@ -2373,7 +2375,8 @@ static int kiosk_score(uint64_t end, int simulated)
  * - Our own wake sound is still in the stream after the echo canceller: +21 dB over the floor in micRaw, +4 to +8 dB in
  *   micAsr (4 triggers, 2026-09-30), as loud as a quiet talker.  The gain took it for speech and came down for the
  *   command behind it (-32 instead of -26 dBFS in Home Assistant's recording), so it holds still while a sound plays,
- *   and over audio earsup held back across one.  sound: this audio has one in it (sound_in, earsup). */
+ *   and over audio earsup held back across one.  sound: this audio has one in it (sound_in, earsup); EARSUP_SEARCHED:
+ *   it had, and its echo is out of it. */
 static void send_out(const int16_t *pcm, size_t n, int sound)
 {
     static int16_t out[1024 + MICDENOISE_FRAME];
@@ -2385,7 +2388,8 @@ static void send_out(const int16_t *pcm, size_t n, int sound)
     case WAKEAUTO_PAUSE:
         /* the run listens on (Home Assistant waits 15 s for speech to begin): the sound now, in the pause */
         if (use_earcon == WAKE_SOUND_AUTO && state == LISTENING) {
-            LOGT(LOG_REQUESTS, "wake sound: nothing said within %d ms of the wake word, played (silence to Home Assistant while it sounds)\n", WAKEAUTO_WAIT_MS);
+            LOGT(LOG_REQUESTS, "wake sound: nothing said within %d ms of the wake word, played (%s)\n", WAKEAUTO_WAIT_MS,
+                 earsup_enabled() ? "its echo taken out for Home Assistant" : "silence to Home Assistant while it sounds");
             sound_request(SND_WAKE);
             wake_auto_quiet = 1;
         }
@@ -2404,7 +2408,7 @@ static void send_out(const int16_t *pcm, size_t n, int sound)
         }
         if (m) {
             micgain_run(&mic_gain, src, out, m);
-            if (sound && wake_auto_quiet) memset(out, 0, m * sizeof out[0]);     /* the sound "auto" played: not for HA */
+            if (sound && sound != EARSUP_SEARCHED && wake_auto_quiet) memset(out, 0, m * sizeof out[0]);     /* the sound "auto" played: not for HA */
             mic_out(out, m * 2);
             double e = 0; for (size_t i = 0; i < m; i++) e += (double)out[i] * out[i];   /* the band's listening bar */
             int db10 = e > 0 ? (int)lround(100 * log10(e / m / (32768.0 * 32768.0))) : -1000;
@@ -2461,7 +2465,7 @@ static void send_mic(const int16_t *pcm, size_t n, uint64_t at)
         size_t k = n < 1024 ? n : 1024, m;
         const int16_t *p; int held_sound;
         m = earsup_run(pcm, k, at, &p, &held_sound);
-        if (m) send_out(p, m, held_sound || sound_in(at, m));
+        if (m) send_out(p, m, held_sound ? held_sound : sound_in(at, m));
         pcm += k; n -= k; at += k;
     }
 }

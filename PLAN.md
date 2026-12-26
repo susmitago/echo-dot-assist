@@ -1531,6 +1531,9 @@ Run in this order. Each step says what it proves.
       ended the run.  "on" never shows it, its sound falls in the lead-in's 800 ms, which that VAD cannot hear.  Now
       Home Assistant gets silence while the sound "auto" played is in the audio (`wake_auto_quiet`, the sound's span
       in `sound_in` to 250 ms past its end); people speak once it has played.
+      Some speak over it (issue #377, a quiet talker on a Dot 5: 4 of 8 requests lost their first words).  With
+      `wake_sound_removal` on, the audio earsup held across the sound goes out with the echo taken off instead of the
+      silence.  Not tried on an Echo: whether what is left (10-11 dB less there) still passes that VAD as speech.
       The word's tail (2026-12-09, a reporter's micAsr, German "Alexa" from 3 m, talker -50, floor -69 dBFS, 12
       runs): after the aligned end the level stays over the line (the floor + 6 dB there) for 90-150 ms, Amazon's VAD
       says speech for 130-210 ms, so the tail alone made `SPEECH_FRAMES` and every run was "speech followed" at 80 ms,

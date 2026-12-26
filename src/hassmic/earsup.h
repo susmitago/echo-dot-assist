@@ -27,7 +27,10 @@ void   earsup_play(const int16_t *pcm, size_t n, unsigned rate, uint64_t now);
 void   earsup_started(uint64_t now);        /* the mixer took it (audio.h audio_earcon_started) */
 void   earsup_reset(void);                  /* a new pipeline: audio held for the last one is dropped */
 /* 16 kHz mono in, at = its position; returns how many samples go on now, at *out (in itself, or held audio released
- * at once).  *held_sound: what goes on had one of our sounds in it (the gain holds for it).  n: at most 4096 */
+ * at once).  *held_sound: 0, or what goes on had one of our sounds in it (the gain holds for it):
+ * EARSUP_HELD, held back only (the mixer never took the sound); EARSUP_SEARCHED, its echo was looked for and taken out,
+ * or not found, which is one too quiet beside the talker or the room to matter.  n: at most 4096 */
+enum { EARSUP_HELD = 1, EARSUP_SEARCHED };
 size_t earsup_run(const int16_t *in, size_t n, uint64_t at, const int16_t **out, int *held_sound);
 /* the last sound's result, for tests: delay of its echo after earsup_started in samples, match 0..1, dB taken off */
 int    earsup_last(int *delay, float *match, float *reduction_db);
